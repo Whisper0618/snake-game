@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>Snake Game</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+      background: #111;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    canvas {
+      background: #181818;
+      box-shadow: 0 0 15px rgba(0,0,0,.5);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="480" height="720"></canvas>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+
+    // ===== 基本网格 =====
+    const CELL = 24;
+    const GRID_W = Math.floor(canvas.width / CELL);
+    const GRID_H = Math.floor(canvas.height / CELL);
+
+    // ===== 状态与数据 =====
+    let snake, dir, nextDir, food, dead, paused, score, stepMs;
+    let wrapMode = true; // true=穿墙; false=不穿墙
+
+    function posEq(a, b){ return a.x === b.x && a.y === b.y; }
+    function isOpposite(a, b){ return a.x === -b.x && a.y === -b.y; }
+
+    function randomEmptyCell() {
+      while (true) {
+        const x = Math.floor(Math.random() * GRID_W);
+        const y = Math.floor(Math.random() * GRID_H);
+        if (!snake.some(seg => seg.x === x && seg.y === y)) return {x, y};
+      }
+    }
+
+    function reset() {
+      const cx = Math.floor(GRID_W / 2);
+      const cy = Math.floor(GRID_H / 2);
+      snake = [
+        {x: cx,     y: cy},
+        {x: cx - 1, y: cy},
+        {x: cx - 2, y: cy},
+      ];
+      dir = {x: 1, y: 0};
+      nextDir = {x: 1, y: 0};
+      food = randomEmptyCell();
+      dead = false;
+      paused = false;
+      score = 0;
+      stepMs = 150;
+      restartTimer();
+    }
+
+    // ===== 键盘控制 =====
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+
+      if (k === 'tab') {
+        e.preventDefault();
+        wrapMode = !wrapMode;
+        return;
+      }
+
+      if (k === 'r') { reset(); return; }
+      if (k === 'p' && !dead) { paused = !paused; return; }
+
+      let want;
+      if (k === 'arrowup'   || k === 'w') want = {x: 0,  y: -1};
+      if (k === 'arrowdown' || k === 's') want = {x: 0,  y:  1};
+      if (k === 'arrowleft' || k === 'a') want = {x: -1, y:  0};
+      if (k === 'arrowright'|| k === 'd') want = {x: 1,  y:  0};
+      if (!want || dead || paused) return;
+
+      if (!isOpposite(want, dir)) nextDir = want;
+    });
+
+    // ===== 绘制 =====
+    function drawCell(gx, gy, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(gx * CELL, gy * CELL, CELL, CELL);
+    }
+
+    function drawText(text, x, y, size = 16, color = '#EEE', align = 'left') {
+      ctx.fillStyle = color;
+      ctx.font = `bold ${size}px system-ui, Arial`;
+      ctx.textAlign = align;
+      ctx.fillText(text, x, y);
+    }
+
+    function render() {
+      ctx.fillStyle = '#181818';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      drawCell(food.x, food.y, '#F07864');
+
+      snake.forEach((seg, i) => {
+        drawCell(seg.x, seg.y, i === 0 ? '#78C996' : '#4FA973');
+      });
+
+      drawText(`Score: ${score}`, 10, 22, 16, '#EEE', 'left');
+      drawText(`Speed: ${(1000/stepMs).toFixed(1)} /s`, 10, 42, 14, '#BBB', 'left');
+      drawText(`Mode: ${wrapMode ? 'Wrap' : 'No-Wrap'}`, 10, 62, 14, '#BBB', 'left');
+      drawText('P: Pause  R: Restart  Tab: Toggle Mode', 10, 82, 12, '#888', 'left');
+
+      if (paused) {
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        drawText('PAUSED', canvas.width/2, canvas.height/2 - 6, 28, '#FFD569', 'center');
+        drawText('Press P to Resume', canvas.width/2, canvas.height/2 + 20, 16, '#EEE', 'center');
+      }
+      if (dead) {
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        drawText('GAME OVER', canvas.width/2, canvas.height/2 - 6, 28, '#FFD569', 'center');
+        drawText('Press R to Restart', canvas.width/2, canvas.height/2 + 20, 16, '#EEE', 'center');
+      }
+
+      requestAnimationFrame(render);
+    }
+
+    // ===== 逻辑更新 =====
+    function step() {
+      if (dead || paused) return;
+
+      dir = nextDir;
+
+      const head = snake[0];
+      let nx = head.x + dir.x;
+      let ny = head.y + dir.y;
+
+      if (wrapMode) {
+        nx = (nx + GRID_W) % GRID_W;
+        ny = (ny + GRID_H) % GRID_H;
+      } else {
+        if (nx < 0 || nx >= GRID_W || ny < 0 || ny >= GRID_H) {
+          dead = true;
+          return;
+        }
+      }
+
+      const newHead = {x: nx, y: ny};
+
+      if (snake.some(seg => posEq(seg, newHead))) {
+        dead = true;
+        return;
+      }
+
+      snake.unshift(newHead);
+
+      if (posEq(newHead, food)) {
+        score += 1;
+        food = randomEmptyCell();
+        if (score % 5 === 0) {
+          stepMs = Math.max(80, stepMs - 10);
+          restartTimer();
+        }
+      } else {
+        snake.pop();
+      }
+    }
+
+    // ===== 计时器 =====
+    let _timer = null;
+    function restartTimer(){
+      if (_timer) clearInterval(_timer);
+      _timer = setInterval(step, stepMs);
+    }
+
+    reset();
+    render();
+  </script>
+</body>
+</html>
